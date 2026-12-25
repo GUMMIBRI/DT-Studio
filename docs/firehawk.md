@@ -1,6 +1,6 @@
 # Browse Firehawk and AMPLIFi models
 
-Use **DT CFW Builder 0.2.0** on Windows. No amp, MIDI connection or flash is needed. Bring your own firmware files. The [Line 6 download page](https://line6.com/software/) is the starting point for original files.
+Use **DT CFW Builder 0.2.1** on Windows. No amp, MIDI connection or flash is needed. Bring your own firmware files. The [Line 6 download page](https://line6.com/software/) is the starting point for original files.
 
 ## Open a library
 
@@ -9,6 +9,21 @@ Use **DT CFW Builder 0.2.0** on Windows. No amp, MIDI connection or flash is nee
 3. Click **Sources**. The last row is for Firehawk and AMPLIFi. Click **Check app folder** to look again, or **Browse** on that row to choose a .tmf file anywhere. Check the paths and click **Use these sources**. Your choice is remembered on this computer.
 4. In **Models**, click **Firehawk**. This tab also shows AMPLIFi TT when that file is selected. Click any entry for its file size, stage settings count, number of control curves and total points. Scroll the list or search by model name. Try **5150 II**, **Ecstasy** or **X88R**.
 5. For an HD model with a corresponding DT name, click **Show DT original**. That selects the DT library entry without editing a slot. Review it and click **Place in selected slot** only if you want that original DT sound.
+
+## Compare Firehawk and POD Farm
+
+1. On **Sources**, choose your Firehawk or AMPLIFi file. To check POD Farm too, choose your installation or its resource folder in the POD Farm row. Click **Use these sources**.
+2. On **Models**, click **Compare files**. The first row shows Mississippi Criminal. Pick a different row to see its settings. Selecting one of the 13 supported models before opening the window starts on that model.
+3. Use **Choose sources** to change files, then click **Compare files** again. Close the window or press Esc when done. No amp or MIDI cable is needed.
+
+### Reading the results
+
+- **Firehawk or AMPLIFi** shows the source record in bytes. **POD Farm** shows the byte count of the resource linked to that exact catalog name. A dash means it was unavailable. Different sizes across packages show as **Varies**.
+- **Curves found** counts the complete control tables found directly inside the best matching POD Farm resource, checking both byte orders. The test uses tables with at least nine words and three different values. Zero means the tables were not found in that form. It does not identify the encoding or prove a model is missing.
+- **HD estimate** counts eight bytes per setting, control descriptor and table point. It excludes additional model fields and routing. The stock preamp size is a reference. Some existing linked builds move data between Normal and Low Volume storage. This check cannot approve an import or predict the sound.
+- A shared name or an identical table does not establish processing compatibility. No models are added or changed. All checks run locally.
+
+For example, Mississippi Criminal has 68 settings, 33 curves and 567 points, giving 5,344 bytes by this estimate. Its original 10,876-byte Firehawk record and 33,968-byte POD Farm resource are different formats. Stage identification and output levels remain unverified.
 
 ## Supported files
 

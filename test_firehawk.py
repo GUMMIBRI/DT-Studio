@@ -1,12 +1,18 @@
 """Local-only checks. Original firmware files are optional and never changed."""
 
-import tempfile
-import unittest
 import shutil
+import struct
+import tempfile
+import tkinter as tk
+import unittest
 from pathlib import Path
 from unittest.mock import patch
-import tkinter as tk
-import bank, firehawk, sources_dt, studio
+
+import bank
+import firehawk
+import model_check
+import sources_dt
+import studio
 
 
 def file_named(name):
@@ -22,6 +28,44 @@ def descendants(w):
 
 
 class Sources(unittest.TestCase):
+    def test_package_boundaries(self):
+        def chunk(tag, data):
+            return tag + struct.pack(">I", len(data)) + data + bytes(len(data) % 2)
+
+        name = b"2002 Mississippi Criminal"
+        row = struct.pack(">I64s64s24x", 0x20049, name, b"sample")
+        layouts = chunk(
+            b"LIST", b"LAYO" + chunk(b"LIST", b"LOUT" + chunk(b"LOUT", row))
+        )
+
+        def package(n):
+            entry = struct.pack(">4x64sI12x", b"sample", n) + b"abc"
+            return chunk(
+                b"FORM",
+                b"L6RB" + layouts + chunk(b"LIST", b"RESD" + chunk(b"RESI", entry)),
+            )
+
+        self.assertEqual(
+            list(model_check.resources(package(3))), [(name.decode(), b"abc")]
+        )
+        with self.assertRaisesRegex(ValueError, "resource length"):
+            list(model_check.resources(package(4)))
+
+    def test_comparison(self):
+        fx = file_named(next(iter(firehawk.FILES)))
+        if not fx:
+            self.skipTest("No local FX file")
+        rows = model_check.compare(fx, None)
+        self.assertEqual(len(rows), 13)
+        entry, matches = rows["MississippiCriminal"]
+        self.assertEqual(matches, [])
+        self.assertEqual(model_check.estimate(entry), 5344)
+        if sources_dt.FARM.is_dir():
+            rows = model_check.compare(fx, sources_dt.FARM)
+            for match in rows["MississippiCriminal"][1]:
+                self.assertEqual(match.tested, 33)
+                self.assertGreater(match.size, 0)
+
     def test_unknown(self):
         with tempfile.TemporaryDirectory() as directory:
             bad = Path(directory) / next(iter(firehawk.FILES))
@@ -108,6 +152,25 @@ class Sources(unittest.TestCase):
                 win.update()
                 self.assertIn("567 points", app.hint["text"])
                 self.assertEqual(str(app.place_button["state"]), "disabled")
+                compare = next(
+                    w
+                    for w in descendants(win)
+                    if isinstance(w, tk.Button) and w["text"] == "Compare files"
+                )
+                compare.invoke()
+                win.update()
+                popup = next(
+                    w
+                    for w in win.winfo_children()
+                    if isinstance(w, tk.Toplevel) and "Compare model" in w.title()
+                )
+                grid = next(
+                    w for w in descendants(popup) if isinstance(w, studio.ttk.Treeview)
+                )
+                self.assertEqual(len(grid.get_children()), 13)
+                self.assertEqual(grid.selection(), ("MississippiCriminal",))
+                self.assertEqual(grid.item("MississippiCriminal", "values")[3], "5,344")
+                popup.destroy()
                 app.drop(0, key)
                 self.assertEqual(app.project.plan, {})
                 app.library_tree.selection_set("tmf:HD_AmpTreadplate")
@@ -132,6 +195,9 @@ class Sources(unittest.TestCase):
                 self.assertFalse(errors, errors)
                 error.assert_not_called()
             finally:
+                win.update_idletasks()
+                for callback in win.tk.call("after", "info"):
+                    win.after_cancel(callback)
                 win.destroy()
 
 

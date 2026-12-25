@@ -113,6 +113,7 @@ class Drag(Simple):
             btn(top, "Next   →   Normal voices", lambda: self.stage_page(1), TEAL),
             side="right",
         )
+        pack(btn(top, "Compare files", self.compare_sources), side="right", padx=8)
         area = pack(frame(self.body, BG), fill="both", expand=True)
         area.rowconfigure(0, weight=1)
         pages = []
@@ -200,6 +201,143 @@ class Drag(Simple):
             or "Select a slot and double-click an amp, or drag it onto a slot. Gold marks edits. Name only means no usable model data.",
             GOLD if p.problem else DIM,
         )
+
+    def compare_sources(self):
+        import model_check as mc
+
+        _, _, farm, tmf = self.source_paths
+        if not tmf:
+            self.note("Choose Firehawk or AMPLIFi in the last row of Sources.", GOLD)
+            self.sources()
+            return
+        try:
+            rows = mc.compare(tmf, farm)
+        except (OSError, ValueError) as exc:
+            msg.showerror("Check your model sources", str(exc), parent=self.win)
+            return
+        win = tk.Toplevel(self.win, bg=BG)
+        win.title("DT Studio  /  Compare model files")
+        win.transient(self.win)
+        win.geometry(f"850x{min(690, win.winfo_screenheight() - 95)}")
+        win.minsize(795, 530)
+        win.bind("<Escape>", lambda e: win.destroy())
+        shell = pack(frame(win, BG), fill="both", expand=True, padx=18, pady=14)
+        top = pack(frame(shell, BG), fill="x")
+        pack(label(top, "Firehawk  /  POD Farm", 21, FG, True), side="left")
+
+        def choose():
+            win.destroy()
+            self.sources()
+
+        pack(btn(top, "Close", win.destroy), side="right")
+        pack(btn(top, "Choose sources…", choose), side="right", padx=8)
+        found = sum(bool(matches) for _, matches in rows.values())
+        info = (
+            f"Found {found} of {len(rows)} matching names in POD Farm resources."
+            if farm
+            else "Add your POD Farm folder in Sources to compare files."
+        )
+        pack(
+            label(
+                shell,
+                info + "   No MIDI or firmware writes.",
+                14,
+                TEAL if farm else GOLD,
+            ),
+            fill="x",
+            pady=(6, 10),
+        )
+        pack(
+            label(
+                shell,
+                "File sizes are in bytes. A size estimate cannot confirm that a model will run on the amp.",
+                13,
+                DIM,
+            ),
+            side="bottom",
+            fill="x",
+            pady=(9, 0),
+        )
+        detail = pack(frame(shell), side="bottom", fill="x", pady=(10, 0))
+        header = pack(label(detail, "", 16, GOLD, True), fill="x", padx=12, pady=(9, 2))
+        desc = pack(
+            label(detail, "", 14, FG, justify="left", wraplength=730),
+            fill="x",
+            padx=12,
+            pady=(0, 10),
+        )
+        source = next(iter(rows.values()))[0].source
+        grid = table(
+            shell,
+            [
+                ("Model", 245),
+                (source, -110),
+                ("POD Farm", -96),
+                ("HD estimate", -110),
+                ("Curves found", -118),
+            ],
+        )
+        for key, (e, matches) in rows.items():
+            sizes = sorted({m.size for m in matches})
+            sizes_text = (
+                " / ".join(f"{s:,}" for s in sizes) if len(sizes) <= 1 else "Varies"
+            )
+            best = max((m.hits for m in matches), default=0)
+            score = f"{best} of {matches[0].tested}" if matches else "—"
+            grid.insert(
+                "",
+                "end",
+                iid=key,
+                values=(
+                    e.label,
+                    f"{e.size:,}",
+                    sizes_text or "—",
+                    f"{mc.estimate(e):,}",
+                    score,
+                ),
+            )
+
+        def select(event=None):
+            if not grid.selection():
+                return
+            key = grid.selection()[0]
+            e, matches = rows[key]
+            header.configure(text=mc.NAMES[key] + "    /    Inspection only")
+            line = f"{e.settings} stage settings  ·  {e.curves} curves  ·  {e.points} points"
+            if self.project.base:
+                maximum = max(x.size for x in self.project.base.slots[:30])
+                line += f"  ·  Largest stock preamp on this DT is {maximum:,} bytes."
+            status = (
+                "No matching POD Farm resource found."
+                if farm
+                else "POD Farm is not selected."
+            )
+            if matches:
+                status = (
+                    "Complete record found."
+                    if any(m.complete for m in matches)
+                    else "No complete record found."
+                )
+                status += f"  Checked {len(matches)} package{'s' if len(matches) != 1 else ''}. Curve count shows the best single match."
+            desc.configure(
+                text=line
+                + "\n"
+                + status
+                + "\nHD estimate covers settings and curves only. Processing and routing still need verification."
+            )
+
+        grid.bind("<<TreeviewSelect>>", select)
+        picked = (self.csource or "").removeprefix("tmf:")
+        if picked.startswith("farm:"):
+            title = self.farm_names.get(int(picked[5:]))
+            picked = next((k for k, v in mc.NAMES.items() if v == title), None)
+        key = picked if picked in rows else next(iter(rows))
+        grid.selection_set(key)
+        select()
+        win.update_idletasks()
+        grid.see(key)
+        grid.focus_set()
+        return win
 
     def cmode_set(self, mode):
         self.idx = self.idx % 30 + mode * 30

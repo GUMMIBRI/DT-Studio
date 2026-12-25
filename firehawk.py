@@ -1,8 +1,10 @@
 """Read local Firehawk and AMPLIFi amp metadata. No audio data is exported."""
 
+import re
+import struct
 from dataclasses import dataclass
 from pathlib import Path
-import re, struct
+
 import codec
 from codec import check, word
 
@@ -107,7 +109,7 @@ class Entry:
         return name + (" · HD" if self.stock else "")
 
 
-def read(path):
+def read(path, *, _inspect=None):
     path = Path(path)
     check(
         128 <= path.stat().st_size <= 1_200_000,
@@ -164,6 +166,8 @@ def read(path):
         controls = w[w[6] : w[10]]
         check(controls[8] + 4 * controls[9] <= len(controls), "Invalid control table")
         points = sum(controls[controls[8] + 4 * i + 3] for i in range(controls[9]))
+        if _inspect is not None:
+            _inspect(key, w)
         result[key] = Entry(title, key, size * 4, settings, controls[9], points)
     check(
         "MississippiCriminal" in result and "AngelPBall" in result,

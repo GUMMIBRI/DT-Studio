@@ -4,12 +4,14 @@ Two standalone Windows apps for Line 6 DT25 and DT50 amplifiers running firmware
 
 | Download | What it does |
 |---|---|
-| [DT Live](https://github.com/GUMMIBRI/DT-Studio/releases/download/v0.2.0/DT-Live.exe) | Shows Normal and Low Volume voices, saves EQ presets and edits the connected amp over MIDI. |
-| [DT CFW Builder](https://github.com/GUMMIBRI/DT-Studio/releases/download/v0.2.0/DT-CFW-Builder.exe) | Builds a 30-slot bank, sets up two rows of voices and exports experimental offline firmware files. |
+| [DT Live](https://github.com/GUMMIBRI/DT-Studio/releases/download/v0.2.1/DT-Live.exe) | Shows Normal and Low Volume voices, saves EQ presets and edits the connected amp over MIDI. |
+| [DT CFW Builder](https://github.com/GUMMIBRI/DT-Studio/releases/download/v0.2.1/DT-CFW-Builder.exe) | Builds a 30-slot bank, sets up two rows of voices and exports experimental offline firmware files. |
 
-**Experimental preview.** Each download runs on its own. No installer or Python is needed for the Windows builds. They are unsigned. See the [release](https://github.com/GUMMIBRI/DT-Studio/releases/tag/v0.2.0) for checksums. The new MIDI save routines have been tested in simulation only. No updater is included. Offline validation does not guarantee that a custom image will boot, sound right or be recoverable. A failed firmware update can leave the amplifier unusable.
+**Experimental preview.** Each download runs on its own. No installer or Python is needed for the Windows builds. They are unsigned. See the [release](https://github.com/GUMMIBRI/DT-Studio/releases/tag/v0.2.1) for checksums. The new MIDI save routines have been tested in simulation only. No updater is included. Offline validation does not guarantee that a custom image will boot, sound right or be recoverable. A failed firmware update can leave the amplifier unusable.
 
-## New in 0.2.0
+## New in 0.2.1
+
+**Compare files** checks 13 models across your selected Firehawk or AMPLIFi firmware and POD Farm installation. See which names and control curves match, how much space the settings might need, and what is still unverified. Open **Models → Compare files** with the amp disconnected. No project changes are made.
 
 **[Browse Firehawk and AMPLIFi models](docs/firehawk.md)** without connecting an amp. Inspect the record size, settings and control curves in your own file. **Inspect** means the model is available for study only. Mississippi Criminal, Bomber X-TC and Angel P-Ball cannot yet be installed on DT amps.
 

@@ -162,6 +162,9 @@ class Tests(unittest.TestCase):
                 u.profiles.remember(a.bank, "test.vaf", [13, 3, 4, 28, 22, 30, 29, 24])
                 self.assertFalse(errors, errors)
             finally:
+                win.update_idletasks()
+                for callback in win.tk.call("after", "info"):
+                    win.after_cancel(callback)
                 win.destroy()
             win = u.Tk()
             win.withdraw()
@@ -200,6 +203,9 @@ class Tests(unittest.TestCase):
                 self.assertEqual(len(a.voice_buttons), 16)
                 self.assertEqual(len(a.bank.slots), 60)
             finally:
+                win.update_idletasks()
+                for callback in win.tk.call("after", "info"):
+                    win.after_cancel(callback)
                 win.destroy()
 
 
