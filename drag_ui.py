@@ -1,0 +1,414 @@
+"""Drag a source model onto a target. All changes remain local."""
+
+from studio_widgets import *
+from workbench import labels
+from simple_ui import Simple, bank_home, EQ, no_boost
+from tkinter import simpledialog
+
+
+def table(panel, columns):
+    area = pack(frame(panel), fill="both", expand=True)
+    t = ttk.Treeview(
+        area,
+        columns=[k for k, w in columns],
+        show="headings",
+        selectmode="browse",
+        height=3,
+    )
+    for k, w in columns:
+        t.heading(k, text=k, anchor="w")
+        t.column(k, width=abs(w), stretch=w > 0, minwidth=32, anchor="w")
+    t.tag_configure("ok", foreground=TEAL)
+    t.tag_configure("no", foreground="#94a0b0")
+    t.tag_configure("new", foreground=GOLD)
+    sc = pack(ttk.Scrollbar(area, command=t.yview), side="right", fill="y")
+    t.configure(yscrollcommand=sc.set)
+    pack(t, expand=True, fill="both")
+    return t
+
+
+def hook(source, target, drop, note, fit=None):
+    drag = []
+
+    def press(e):
+        drag.clear()
+        key = source.identify_row(e.y)
+        if key:
+            drag.extend([key, e.x_root, e.y_root])
+
+    def over(e):
+        x = e.x_root - target.winfo_rootx()
+        y = e.y_root - target.winfo_rooty()
+        if 0 <= x < target.winfo_width() and 0 <= y < target.winfo_height():
+            if y < 35:
+                target.yview_scroll(-1, "units")
+            if y > target.winfo_height() - 15:
+                target.yview_scroll(1, "units")
+            return target.identify_row(y)
+
+    def move(e):
+        if not drag:
+            return
+        source.configure(cursor="hand2")
+        dest = over(e)
+        if dest and fit:
+            why = fit(int(dest), drag[0])
+            note(why or "Release to replace this model", RED if why else TEAL)
+            target.selection_set(dest)
+        return "break"
+
+    def end(e):
+        source.configure(cursor="")
+        if not drag:
+            return
+        key, x, y = drag
+        drag.clear()
+        dest = over(e)
+        if dest:
+            drop(int(dest), key)
+        return "break"
+
+    source.bind("<ButtonPress-1>", press)
+    source.bind("<B1-Motion>", move)
+    source.bind("<ButtonRelease-1>", end)
+    source.bind(
+        "<Double-1>",
+        lambda e: (
+            drop(int(target.selection()[0]), source.identify_row(e.y))
+            if target.selection() and source.identify_row(e.y)
+            else None
+        ),
+    )
+
+
+class Drag(Simple):
+    project = None
+
+    def changed(self):
+        return (
+            (self.plan and not self.project)
+            or any(self.edits)
+            or any(getattr(self, "normal_drafts", []))
+            or any(getattr(self, "low_drafts", []))
+            or self.gedits
+            or (self.project and self.project.dirty)
+        )
+
+    def models_page(self):
+        p = self.project
+        self.csource = None
+        self.which = 0
+        top = pack(frame(self.body, BG), fill="x", pady=(0, 8))
+        self.cmode = []
+        for i, title in enumerate(["Normal", "Low Volume"]):
+            self.cmode.append(
+                pack(
+                    btn(top, title, lambda j=i: self.cmode_set(j)),
+                    side="left",
+                    padx=(0, 5),
+                )
+            )
+        self.ccount = pack(label(top, "", 13, TEAL, True), side="left", padx=5)
+        pack(
+            btn(top, "Next   →   Normal voices", lambda: self.stage_page(1), TEAL),
+            side="right",
+        )
+        area = pack(frame(self.body, BG), fill="both", expand=True)
+        area.rowconfigure(0, weight=1)
+        pages = []
+        for i, w in enumerate((41, 59)):
+            area.columnconfigure(i, weight=w, uniform="p")
+            pane = frame(area)
+            pane.grid(
+                row=0,
+                column=i,
+                sticky="nsew",
+                padx=(0 if i == 0 else 5, 0 if i == 2 else 5),
+            )
+            pages.append(pane)
+        left, mid = pages
+        tabs = pack(frame(left), fill="x", padx=6, pady=4)
+        self.sources_tab = []
+        for i, title in enumerate(["All", "DT", "HD", "POD Farm"]):
+            self.sources_tab.append(
+                pack(
+                    btn(tabs, title, lambda n=i: self.tab(n), TEAL if i == 0 else EDGE),
+                    side="left",
+                    expand=True,
+                    fill="x",
+                    padx=2,
+                )
+            )
+        self.kind = 0
+        bar = pack(frame(left), fill="x", padx=8, pady=(1, 8))
+        pack(label(bar, "Search", 13, DIM), side="left", padx=(0, 6))
+        self.search = pack(
+            tk.Entry(
+                bar,
+                bg=DEEP,
+                insertbackground=FG,
+                fg=FG,
+                relief="flat",
+                font=font(),
+                width=8,
+            ),
+            side="left",
+            expand=True,
+            fill="both",
+            ipadx=5,
+        )
+        self.search.bind("<KeyRelease>", lambda e: self.library())
+        self.filter = pack(
+            combo(bar, ["Show all", "Fits slot"], 9), side="right", padx=(4, 0)
+        )
+        self.filter.current(0)
+        self.filter.bind("<<ComboboxSelected>>", lambda e: self.library())
+        self.library_tree = table(
+            left, [("Drag to a slot", 150), ("From", -64), ("Fit", -74)]
+        )
+        self.library_tree.bind("<<TreeviewSelect>>", self.pick_source)
+        pack(
+            btn(left, "Place in selected slot", self.place_selected),
+            fill="x",
+            padx=8,
+            pady=7,
+        )
+        pack(
+            label(mid, "02    Firmware slots", 18, FG, True),
+            anchor="w",
+            padx=10,
+            pady=(8, 3),
+        )
+        self.pairline = pack(label(mid, "", 13, DIM), fill="x", padx=10, pady=(4, 14))
+        self.dest = table(
+            mid, [("Slot", -48), ("Normal", 150), ("Low Volume", 150), ("Voice", -80)]
+        )
+        self.dest.bind("<<TreeviewSelect>>", self.pick_dest)
+        bar = pack(frame(mid), fill="x", padx=8, pady=7)
+        pack(btn(bar, "Restore stock", lambda: self.drop(self.idx, None)), side="left")
+        pack(btn(bar, "Low Volume voices →", lambda: self.stage_page(2)), side="right")
+        hook(self.library_tree, self.dest, self.drop, self.note, self.reason_for)
+        self.refresh_craft()
+        self.note(
+            p.problem
+            or self.path_warning
+            or "Select a slot and double-click an amp, or drag it onto a slot. Gold marks edits. Name only means no usable model data.",
+            GOLD if p.problem else DIM,
+        )
+
+    def cmode_set(self, mode):
+        self.idx = self.idx % 30 + mode * 30
+        self.csource = None
+        self.refresh_craft()
+
+    def tab(self, i):
+        self.kind = i
+        self.search.delete(0, "end")
+        self.csource = None
+        for j, w in enumerate(self.sources_tab):
+            w.configure(bg=TEAL if i == j else EDGE, fg=DARK if i == j else FG)
+        self.filter.current(0)
+        self.library()
+        self.library_tree.yview_moveto(0)
+        self.note(
+            [
+                "All detected sources",
+                "DT original models",
+                "P25 is required for HD imports.",
+                "POD Farm names only. These resources have no verified DT audio conversion.",
+            ][i]
+        )
+
+    def pick_dest(self, e=None):
+        if self.page != "craft" or not self.dest.selection():
+            return
+        idx = int(self.dest.selection()[0])
+        if idx != self.idx:
+            self.idx = idx
+            self.refresh_craft(False)
+
+    def reason_for(self, j, code):
+        if code.startswith("farm:"):
+            return "POD Farm catalog only. No verified DT audio conversion."
+        if code.startswith("catalog:"):
+            return "HD catalog only. Select the original P25 2.62 file under Sources."
+        try:
+            self.project.propose(j, code)
+            return ""
+        except ValueError as e:
+            return str(e)
+
+    def pick_source(self, e=None):
+        if self.page != "craft" or not self.library_tree.selection():
+            return
+        key = self.csource = self.library_tree.selection()[0]
+        why = self.reason_for(self.idx, key)
+        self.note(
+            why
+            or "Drag onto a compatible row, double-click, or choose Place in selected slot.",
+            RED if why else TEAL,
+        )
+
+    def place_selected(self):
+        if self.library_tree.selection():
+            self.drop(self.idx, self.library_tree.selection()[0])
+        else:
+            self.note("Select a library model first.", GOLD)
+
+    def library(self):
+        p = self.project
+        t = self.library_tree
+        old = t.yview()[0]
+        t.delete(*t.get_children())
+        mode = self.idx // 30
+        query = self.search.get().casefold().strip()
+        kind = self.filter.get()
+        entries = []
+        if self.kind in (0, 1) and p.base:
+            entries.extend(
+                (f"slot:{i}", s, "DT")
+                for i, s in enumerate(p.base.slots)
+                if i // 30 == mode
+            )
+        if self.kind in (0, 2) and p.base:
+            existing = {s.key for s in p.base.slots}
+            entries.extend(
+                (f"hd:{i}", d, "HD")
+                for i, d in p.donors.items()
+                if d.pre == (mode == 0) and (self.kind == 2 or d.key not in existing)
+            )
+        for code, item, origin in sorted(
+            entries, key=lambda r: (r[2] == "DT", r[1].name)
+        ):
+            name = (
+                item.name.removesuffix(" Pre")
+                .replace("Mahadeva", "Mahadeva · Shiva")
+                .replace("Treadplate", "Treadplate · Recto")
+            )
+            if query not in (name + " " + catalog.short(item)).casefold():
+                continue
+            why = self.reason_for(self.idx, code)
+            if why and kind == "Fits slot":
+                continue
+            group = (
+                self.idx in p.base.group
+                and code == f"hd:{p.base.group[self.idx]}"
+                and p.pid in (2, 4)
+                and bool(p.base.fit(self.idx, item))
+            )
+            t.insert(
+                "",
+                "end",
+                iid=code,
+                values=(name, origin, "—" if why else "Link" if group else "Yes"),
+                tags=("no" if why else "ok" if origin == "HD" else "",),
+            )
+        if kind != "Fits slot":
+            cats = []
+            if self.kind in (0, 3):
+                cats.extend(("farm", k, v, "Farm") for k, v in self.farm_names.items())
+            if self.kind in (0, 2) and not p.donors:
+                cats.extend(
+                    ("catalog", k, v, "HD")
+                    for k, v in self.hd_names.items()
+                    if v.endswith(" Pre") == (mode == 0)
+                )
+            for ty, key, val, origin in sorted(cats, key=lambda a: a[2]):
+                if query in val.casefold():
+                    t.insert(
+                        "",
+                        "end",
+                        iid=f"{ty}:{key}",
+                        values=(val, origin, "Name only"),
+                        tags=("no",),
+                    )
+        if self.csource and t.exists(self.csource):
+            t.selection_set(self.csource)
+        t.yview_moveto(old if not query else 0)
+
+    def refresh_craft(self, redraw=True):
+        p = self.project
+        for i, w in enumerate(self.cmode):
+            w.configure(
+                bg=TEAL if i == self.idx // 30 else EDGE,
+                fg=DARK if i == self.idx // 30 else FG,
+            )
+        self.ccount["text"] = (
+            f"30 pairs    •    {len(p.plan)} changes    •    {len(self.farm_names)} Farm names"
+        )
+
+        if redraw:
+            self.dest.delete(*self.dest.get_children())
+            for j in range(30 * (self.idx // 30), 30 * (self.idx // 30 + 1)):
+                n = j % 30 + 1
+                name = p.model(j).name.removesuffix(" Pre")
+                voices = [
+                    m.voice(i)
+                    for i, x in enumerate(p.assignments(self.idx >= 30)[0])
+                    if x == n
+                ]
+                self.dest.insert(
+                    "",
+                    "end",
+                    iid=str(j),
+                    values=(
+                        f"{n:02}",
+                        catalog.short(p.model(n - 1)),
+                        catalog.short(p.model(n + 29)),
+                        " ".join(voices) if len(voices) <= 2 else f"{len(voices)} set",
+                    ),
+                    tags=(
+                        "new"
+                        if p.plan.get(j) != p.start.get(j)
+                        else "ok"
+                        if j in p.plan
+                        else "",
+                    ),
+                )
+            self.dest.selection_set(str(self.idx))
+            self.dest.see(str(self.idx))
+        j = self.idx % 30
+        self.pairline["text"] = (
+            f"{j + 1:02}    {catalog.short(p.model(j))}   /   {catalog.short(p.model(j + 30))}"
+        )
+        self.library()
+
+    def drop(self, j, key):
+        p = self.project
+        if key and self.reason_for(j, key):
+            self.note(self.reason_for(j, key), RED)
+            return
+        try:
+            proposed = p.propose(j, key)
+        except ValueError as e:
+            self.note(str(e), RED)
+            return
+        diffs = [n for n in range(60) if p.plan.get(n) != proposed.get(n)]
+        if len(diffs) > 1:
+            txt = "\n".join(
+                ("Normal" if n < 30 else "Low Volume")
+                + f"  {n % 30 + 1:02}    "
+                + (
+                    p.donors[int(proposed[n][3:])].name
+                    if proposed.get(n, "").startswith("hd:")
+                    else p.base.slots[int(proposed.get(n, f"slot:{n}")[5:])].name
+                )
+                for n in diffs
+            )
+            if not msg.askokcancel(
+                "Linked slots",
+                "This change reallocates several records together. Review every affected entry.\n\n"
+                + txt
+                + "\n\nApply to the offline plan?",
+            ):
+                self.refresh_craft()
+                return
+        if diffs:
+            p.savepoint()
+            p.plan = proposed
+        self.idx = j
+        self.refresh_craft()
+        self.note(
+            "Offline plan updated. Existing slot defaults stay with the number. No MIDI sent.",
+            TEAL,
+        )
