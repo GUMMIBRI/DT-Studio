@@ -97,6 +97,8 @@ class Session:
 
     def reset(self):
         self.seen_revision = None
+        self.detected = None
+        self.conflict = False
         self.match = False
         self.block = False
         self.armed = False
@@ -211,26 +213,31 @@ class Session:
         ):
             product = data[10] + 128 * data[11]
             self.wait_until = 0
-            if data[8:10] != [21, 0] or product != self.pid:
+            revision = bytes(data[12:16]).decode("ascii", "replace").strip()
+            valid = (
+                data[8:10] == [21, 0]
+                and product in range(5)
+                and (revision == "200" or data[12:16] == [2, 0, 0, 0])
+            )
+            if not valid or self.detected not in (None, product):
+                self.conflict = True
+            self.detected = product if not self.conflict else None
+            if self.conflict or product != self.pid:
                 self.block = True
                 self.match = False
                 self.armed = False
                 self.query.clear()
                 self.diag = (
-                    "Wrong device. Output locked. Check the selected amp and ports."
+                    "Expected DT firmware 2.00. Output locked."
+                    if data[8:10] == [21, 0] and product in range(5) and not valid
+                    else "Wrong or conflicting device. Output locked."
                 )
             elif not self.block and not self.match:
                 self.log(
                     f"IN   DT product {product} • revision "
                     + ".".join(map(str, data[12:16]))
                 )
-                self.seen_revision = (
-                    bytes(data[12:16]).decode("ascii", "replace").strip()
-                )
-                if self.seen_revision != "200" and data[12:16] != [2, 0, 0, 0]:
-                    self.block = True
-                    self.diag = "Firmware revision mismatch. Expected 2.00."
-                    return
+                self.seen_revision = revision
                 self.match = True
                 self.diag = "DT identity matched • read only"
             return
@@ -309,6 +316,7 @@ class Session:
     def write(self, idx, k, v):
         check(
             self.armed
+            and not self.block
             and not self.query
             and self.match
             and self.active == idx // 4

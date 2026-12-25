@@ -2,13 +2,14 @@ from studio_widgets import *
 from drag_ui import Drag, labels
 from simple_ui import EQ, centered, bank_home, fresh_path
 from live_panel import Panel
+from auto_connect import AutoConnect
 import sources_dt as sources
 
 
-class Studio(Drag, Panel):
+class Studio(AutoConnect, Drag, Panel):
     def __init__(self, root, role="live"):
         self.role = role
-        self.title = {"builder": "DT CFW Builder", "live": "DT Live"}[role]
+        self.title = {"builder": "DT CFW Builder", "live": "DT Live"}[role] + " 0.3.0"
         self.win = root
         root.title(self.title)
         root.geometry(
@@ -82,6 +83,9 @@ class Studio(Drag, Panel):
         self.last = ""
         self.lastcheck = 0
         self.auto = False
+        self.finder = None
+        self.verify_pid = None
+        self.follow_read = False
         self.header = pack(frame(root, DEEP), fill="x")
         pack(
             label(self.header, "  " + self.title, 21, GOLD, True),
@@ -119,7 +123,9 @@ class Studio(Drag, Panel):
         root.protocol("WM_DELETE_WINDOW", self.exit)
         self.show("setup")
         root.after(40, self.poll)
-        if (
+        if role == "live" and self.start_enabled():
+            root.after(100, self.start_detection)
+        elif (
             role != "studio"
             and self.pid is not None
             and profiles.read(self.pid)
@@ -141,6 +147,9 @@ class Studio(Drag, Panel):
     def error(self, e):
         if self.session:
             self.session.armed = False
+            self.eq_drag = None
+            if self.ready and self.page == "live":
+                self.redraw()
         msg.showerror("DT Studio", str(e) or type(e).__name__, parent=self.win)
 
     def exit(self):
@@ -151,6 +160,7 @@ class Studio(Drag, Panel):
             "Close this session? Unsaved local edits will be lost.",
         ):
             return
+        self.stop_finder()
         if self.session:
             self.session.close()
         self.win.destroy()
@@ -159,6 +169,7 @@ class Studio(Drag, Panel):
         self.status.configure(text=text, fg=color)
 
     def show(self, page):
+        self.stop_finder()
         if not self.bank:
             page = "setup"
         if self.role == "live" and page in ("craft", "builder"):
@@ -171,6 +182,7 @@ class Studio(Drag, Panel):
         if self.session:
             self.session.armed = False
         self.ready = False
+        self.eq_drag = None
         for w in self.body.winfo_children():
             w.destroy()
         self.widgets = {}
@@ -211,6 +223,8 @@ class Studio(Drag, Panel):
                 padx=(0, 6),
             )
             self.products.append((idx, w))
+        if self.role == "live":
+            self.detection_controls(content)
         self.selection = pack(
             label(content, "", 14, GOLD, True, wraplength=665, justify="left"), fill="x"
         )
@@ -278,10 +292,13 @@ class Studio(Drag, Panel):
                 side="right",
             )
         self.note(
-            "Local files only   /   No automatic MIDI writes   /   Originals are never overwritten"
+            "Find my amp checks the connected DT and opens its saved file. Use Read A + B after changing amps."
+            if self.role == "live"
+            else "Local files only   /   Originals are never overwritten"
         )
 
     def pick(self, i):
+        self.stop_finder()
         self.pid = i
         for k, w in self.products:
             w.configure(bg=GOLD if k == i else EDGE, fg=DARK if k == i else FG)
@@ -520,6 +537,9 @@ class Studio(Drag, Panel):
             self.load(Path(f))
 
     def load(self, path, display=True):
+        self.stop_finder()
+        self.follow_read = False
+        self.verify_pid = None
         from workbench import Head50
 
         bank = (Head50 if self.pid == 2 else b.Bank)(b.checked_read(path), self.pid)
@@ -695,6 +715,7 @@ class Studio(Drag, Panel):
         pack(btn(bottom, "Capture reading", self.capture), side="left", padx=5)
         pack(btn(bottom, "Load project", self.import_project), side="left")
         self.send_btn = pack(btn(bottom, "Send edits", self.send, TEAL), side="right")
+        self.eq_read = pack(label(bottom, "", 13, TEAL, True), side="left", padx=12)
 
         grid = pack(frame(self.body, BG), expand=True, fill="both")
         for colnum, (section, keys) in enumerate(
@@ -798,6 +819,8 @@ class Studio(Drag, Panel):
                         lambda e, v=val: v.configure(text=str(e.widget.get())),
                         add="+",
                     )
+                    if k in EQ:
+                        self.bind_eq(k, scale)
                     self.widgets[k] = (scale, val, title)
                 w.grid(row=r, column=1, padx=(3, 10), sticky="ew")
         self.redraw()
@@ -839,7 +862,8 @@ class Studio(Drag, Panel):
         s = self.session
         if s.tx:
             s.close()
-            self.auto = False
+            self.auto = self.follow_read = False
+            self.verify_pid = None
         else:
             doc = profiles.read(self.bank.pid)
             check(
@@ -870,17 +894,18 @@ class Studio(Drag, Panel):
                     + str(e)
                 ) from e
             self.auto = True
+            self.verify_pid = None
         self.scan()
         self.redraw()
 
     def read_now(self):
         s = self.session
         check(s.tx, "Connect first.")
-        if not s.match:
-            s.identify()
-            self.auto = True
-        else:
-            s.sync()
+        check(not self.scanning, "Wait for the current operation to finish.")
+        self.auto = True
+        self.verify_pid = None
+        self.follow_read = False
+        s.identify()
         self.redraw()
 
     def switch(self, i):
@@ -941,6 +966,12 @@ class Studio(Drag, Panel):
                 return
             s.poll()
             s.arm(self.voice)
+        self.note(
+            "Live edits enabled. Adjust a control to send it. Read A + B verifies the amp and turns live edits off."
+            if s.armed
+            else "Live edits off. Sliders now edit the local draft.",
+            TEAL if s.armed else GOLD,
+        )
         self.redraw()
 
     def choose(self, k):
@@ -964,10 +995,19 @@ class Studio(Drag, Panel):
             self.replace_draft(self.voice, {**self.edits[self.voice], k: v})
         if s.armed:
             s.poll()
+            check(
+                s.armed
+                and (
+                    "lvm" not in s.globals or (s.globals["lvm"] >= 64) == self.live_low
+                ),
+                "The amp selection changed. Read A + B before editing.",
+            )
             s.write(self.voice, k, v)
             self.note(
                 "Sent "
                 + m.F[k].label
+                + " "
+                + str(v)
                 + "   /   "
                 + ("Global" if k in m.GLOBAL else m.voice(self.voice))
                 + "   /   Read A + B to verify.",
@@ -1009,6 +1049,7 @@ class Studio(Drag, Panel):
             if k not in EQ
         }
         values.update(self.lock_row(self.live_low, self.voice))
+        values.update(self.pending_eq)
         if self.live_low:
             values.pop("boost", None)
         check(values, "No staged changes.")
@@ -1080,6 +1121,8 @@ class Studio(Drag, Panel):
             if self.labelmode
             else self.gedits.get("lvm", s.globals.get("lvm", 0)) >= 64
         )
+        if s.armed and "lvm" in s.globals and (s.globals["lvm"] >= 64) != self.live_low:
+            s.armed = False
         self.arm_btn.configure(
             text="Lock output" if s.armed else "Enable live edits",
             bg=RED if s.armed else GOLD,
@@ -1091,7 +1134,15 @@ class Studio(Drag, Panel):
         )
         self.send_btn["state"] = "normal" if s.armed else "disabled"
         active = "—" if s.active is None else "AB"[s.active]
-        self.info["text"] = s.diag[:44]
+        self.info["text"] = (
+            "Connected  •  A + B read"
+            if s.match
+            and not s.query
+            and None not in s.voices
+            and all("model" in row for row in s.current)
+            else s.diag[:44]
+        )
+        self.read["text"] = "Read A + B" if s.match else "Find amp"
         lines = []
         for a in (0, 1):
             v = s.voices[a]
@@ -1121,14 +1172,11 @@ class Studio(Drag, Panel):
             **self.edits[self.voice],
             **self.gedits,
         }
-        values.update(
-            centered({**self.lock_row(self.live_low, self.voice), **self.pending_eq})
-        )
+        values.update(self.displayed_eq())
         if "boost" in self.widgets:
             self.widgets["boost"][0]["state"] = (
                 "disabled" if self.live_low else "readonly"
             )
-        observed = s.actual[self.voice].get("model")
         n = values.get("model")
         origin = "Draft" if "model" in self.edits[self.voice] else "MIDI"
         if n is None:
@@ -1144,7 +1192,7 @@ class Studio(Drag, Panel):
             )
         mode = (
             ("Low Volume" if showlow else "Normal")
-            + " draft   /   Amp mode "
+            + ("   /   Amp mode " if s.armed else " draft   /   Amp mode ")
             + (
                 "unknown"
                 if "lvm" not in s.globals
@@ -1155,16 +1203,49 @@ class Studio(Drag, Panel):
         )
         if self.live_low and self.low_drafts[self.voice] is None:
             mode += "   /   Follows Normal"
-        self.draft["text"] = (
-            f"Active  {active}   /   Editing  {m.voice(self.voice)}   /   MIDI slot  {observed if observed is not None else '—'}   /   {self.source.name[:35]}   /   {mode}"
-            + ("   /   LIVE" if s.armed else "   /   DRAFT ONLY")
+        target = m.voice(self.voice)
+        if s.active is not None and s.voices[s.active] is not None:
+            active = m.voice(4 * s.active + s.voices[s.active])
+        if s.armed:
+            hint = f"LIVE   •   {target}   •   Moving a slider sends MIDI"
+        elif not s.tx:
+            hint = "OFFLINE   •   Click Connect to control the amp"
+        elif s.wait_until or s.query:
+            hint = "READING   •   Output locked"
+        elif not s.match or s.block:
+            hint = "LOCKED   •   Check amp and MIDI ports"
+        elif not self.known():
+            hint = "DRAFT   •   Verify the installed file first"
+        elif active != target:
+            hint = (
+                f"DRAFT   •   Amp on {active}   •   Recall {target} or select {active}"
+            )
+        elif "lvm" in s.globals and (s.globals["lvm"] >= 64) != self.live_low:
+            hint = "DRAFT   •   Choose the row matching the amp mode"
+        else:
+            hint = f"DRAFT   •   Click Enable live edits to control {target}"
+        self.draft.configure(
+            text=f"{hint}    /    {self.source.name[:35]}    /    {mode}",
+            fg=TEAL if s.armed else GOLD,
+        )
+        self.eq_read["text"] = (
+            "Last read "
+            + target
+            + "   B / M / T / P    "
+            + " / ".join(str(s.actual[self.voice].get(k, "—")) for k in EQ)
         )
         for k, (w, val, title) in self.widgets.items():
             f = m.F[k]
             x = values.get(k)
             title["fg"] = (
-                GOLD if k in self.edits[self.voice] or k in self.gedits else DIM
+                GOLD
+                if k in self.pending_eq
+                or k in self.edits[self.voice]
+                or k in self.gedits
+                else DIM
             )
+            if self.eq_drag and self.eq_drag["widget"] is w:
+                continue
             if val is not None:
                 if w.get() != (x or 0):
                     w.set(x or 0)
@@ -1331,11 +1412,22 @@ class Studio(Drag, Panel):
     def poll(self):
         s = self.session
         try:
+            if self.finder:
+                self.poll_finder()
+                return
             if s and s.tx:
                 s.poll()
-                if s.match and self.auto:
+                if self.auto and not s.wait_until:
+                    if not s.match:
+                        self.finish_detection(s)
+                        return
                     self.auto = False
+                    self.verify_pid = None
+                    self.follow_read = True
+                    self.read_retries = 1
                     s.sync()
+                if self.follow_read and not s.query:
+                    self.follow_current(s)
                 if time.monotonic() - self.lastcheck > 2:
                     self.lastcheck = time.monotonic()
                     lists = m.ports()
@@ -1359,7 +1451,10 @@ class Studio(Drag, Panel):
                     self.redraw()
                     self.refresh_grid()
         except Exception as e:
-            s.close()
+            self.stop_finder()
+            if self.session:
+                self.session.close()
+            self.auto = self.follow_read = False
             if self.page == "live":
                 self.scan()
                 self.redraw()

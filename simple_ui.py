@@ -21,6 +21,8 @@ def short(model):
     name = catalog.short(model)
     return {
         "PV Panama · 5150": "Panama",
+        "Mississippi Criminal (Firehawk trial)": "MS Criminal",
+        "Fuego (Brit Gain J-2000)": "Fuego",
         "Bogner Shiva": "Shiva",
         "Mandarin · OR80": "Mandarin",
         "Bogner Überschall": "Uber",

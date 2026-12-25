@@ -6,9 +6,75 @@ from workbench import atomic, read_doc, labels
 
 class Panel:
     live_low = False
+    eq_drag = None
+
+    def displayed_eq(self):
+        # Browsing uses per-voice presets. Live sliders start from the channel
+        # the amp reported, never a silent reset to noon on the first movement.
+        s = self.session
+        base = self.lock_row(self.live_low, self.voice)
+        if (
+            s.armed
+            and s.active == self.voice // 4
+            and s.voices[s.active] == self.voice % 4
+        ):
+            base = {**base, **s.current[s.active]}
+        return centered({**base, **self.pending_eq})
+
+    def bind_eq(self, key, scale):
+        # The Scale class computes the new position. Observe that result only
+        # for real input, so a redraw or MIDI echo cannot transmit anything.
+        tags = scale.bindtags()
+        scale.bindtags((tags[1], tags[0], *tags[2:]))
+        scale.bind("<ButtonPress-1>", lambda e: self.begin_eq(key, scale))
+        scale.bind("<B1-Motion>", lambda e: self.move_eq(scale))
+        scale.bind("<ButtonRelease-1>", lambda e: self.move_eq(scale, final=True))
+
+    def begin_eq(self, key, scale):
+        self.eq_drag = dict(
+            widget=scale,
+            key=key,
+            session=self.session,
+            voice=self.voice,
+            low=self.live_low,
+            live=self.session.armed,
+            sent=self.displayed_eq()[key],
+            when=None,
+        )
+
+    def move_eq(self, scale, final=False):
+        drag = self.eq_drag
+        if not drag or drag["widget"] is not scale:
+            return
+        if final:
+            self.eq_drag = None
+        s = self.session
+        if (
+            s is not drag["session"]
+            or self.voice != drag["voice"]
+            or self.live_low != drag["low"]
+            or s.armed != drag["live"]
+            or self.page != "live"
+            or self.scanning
+        ):
+            self.eq_drag = None
+            self.redraw()
+            return
+        key, value = drag["key"], scale.get()
+        self.widgets[key][1]["text"] = str(value)
+        now = time.monotonic()
+        if value == drag["sent"]:
+            return
+        if not final and (
+            not s.armed or (drag["when"] is not None and now - drag["when"] < 0.035)
+        ):
+            return
+        drag.update(sent=value, when=now)
+        self.change(key, value)
 
     def reset_live(self):
         self.live_low = False
+        self.eq_drag = None
         self.labelmode = 1
         self.pending_eq = {}
         self.normal_drafts = self.edits
@@ -51,6 +117,10 @@ class Panel:
         self.refresh_drafts()
 
     def switch_mode(self, low, i):
+        if (low, i) == (self.live_low, self.voice):
+            self.redraw()
+            return
+        self.eq_drag = None
         self.session.armed = False
         self.live_low = low
         self.labelmode = 2 if low else 1
@@ -75,17 +145,15 @@ class Panel:
         return centered(draft) if any(k in draft for k in EQ) else {}
 
     def eq_click(self):
-        self.session.armed = False
         old = self.lock_row(self.live_low, self.voice)
-        row = (
-            {} if old and not self.pending_eq else centered({**old, **self.pending_eq})
-        )
+        row = {} if old and not self.pending_eq else self.displayed_eq()
+        self.session.armed = False
         self.eq_locks[self.voice + 8 * int(self.live_low)] = row
         self.pending_eq = {}
         atomic(self.eq_path, dict(hash=self.bank.hash, voices=self.eq_locks))
         self.redraw()
         self.note(
-            "EQ locked locally for this voice."
+            "EQ saved for this voice. Live edits are off. Recall with EQ reapplies this preset."
             if row
             else "EQ unlocked. This voice returns to noon.",
             TEAL,

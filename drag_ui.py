@@ -91,6 +91,7 @@ class Drag(Simple):
             or any(getattr(self, "normal_drafts", []))
             or any(getattr(self, "low_drafts", []))
             or self.gedits
+            or getattr(self, "pending_eq", None)
             or (self.project and self.project.dirty)
         )
 
