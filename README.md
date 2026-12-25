@@ -52,3 +52,11 @@ python -m venv .venv
 The output is under dist. The offline suite uses simulated MIDI. The optional GUI integration test needs the original DT25 Head 2.00 file in Downloads or Desktop and exercises HD import when the matching P25 is present. Tests use temporary profiles.
 
 This is an independent project. Line 6 and the model and amplifier names belong to their respective owners. See [Line 6’s model reference](https://kb.line6.com/all-hd-amp-models-in-order-including-hd-model-packs), the [DT MIDI guide](https://line6.com/media/dt50/DT_MIDIGuide_v2_0_RevA_English.pdf) and [Rolf Meyerhoff’s DT Edit](https://github.com/rome2/dtedit) for background. Third-party notices are in [notices](notices).
+
+<!-- gummibri-kofi -->
+## Support GUMMIBRI
+
+If DT Studio helps you dial in your amp, you can [buy GUMMIBRI a coffee on Ko-fi](https://ko-fi.com/gummibri). Support is optional.
+
+[<img src="docs/support/kofi.svg" alt="Scan to support GUMMIBRI on Ko-fi" width="160" height="160">](https://ko-fi.com/gummibri)
+<!-- /gummibri-kofi -->
