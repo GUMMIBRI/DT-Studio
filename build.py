@@ -5,6 +5,8 @@ import hashlib, sys, subprocess
 
 root = Path(__file__).resolve().parent
 if __name__ == "__main__":
+    dist = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "dist"
+    sums = []
     for name in ("DT-Live", "DT-CFW-Builder"):
         subprocess.run(
             [
@@ -14,6 +16,8 @@ if __name__ == "__main__":
                 "--clean",
                 "--noconfirm",
                 "--onefile",
+                "--distpath",
+                str(dist),
                 "--windowed",
                 "--noupx",
                 "--specpath",
@@ -29,5 +33,7 @@ if __name__ == "__main__":
             cwd=root,
             check=True,
         )
-        f = root / "dist" / (name + ".exe")
-        print(hashlib.sha256(f.read_bytes()).hexdigest(), f.name, flush=True)
+        f = dist / (name + ".exe")
+        sums.append(hashlib.sha256(f.read_bytes()).hexdigest() + "  " + f.name)
+        print(sums[-1], flush=True)
+    (dist / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="ascii")

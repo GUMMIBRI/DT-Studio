@@ -1,6 +1,7 @@
 """Local, optional model sources. Read the Farm display catalog without importing audio data."""
 
 import os, json
+import firehawk
 from pathlib import Path
 import bank as b, amp_profiles as profiles, codec as c
 from codec import check
@@ -79,6 +80,50 @@ def farm_models(path):
     return out
 
 
+def find_tmf(folders=None):
+    for root in b.search_dirs() if folders is None else folders:
+        # Permit renamed copies beside the executable, never open arbitrary files.
+        candidates = [root / name for name in firehawk.FILES]
+        try:
+            if root in b.search_dirs()[:2]:
+                candidates.extend(sorted(root.glob("*.tmf"))[:24])
+            for p in dict.fromkeys(candidates):
+                try:
+                    if (
+                        p.is_file()
+                        and 128 <= p.stat().st_size <= 1_200_000
+                        and c.sha(p.read_bytes())
+                        in {row[1] for row in firehawk.FILES.values()}
+                    ):
+                        return p
+                except OSError:
+                    continue
+        except OSError:
+            continue
+    return None
+
+
+def discover(pid, folders=None):
+    dirs = b.search_dirs() if folders is None else folders
+
+    def find(name, digest):
+        for folder in dirs:
+            p = folder / name
+            try:
+                if p.is_file() and c.sha(b.checked_read(p)) == digest:
+                    return p
+            except (OSError, ValueError):
+                continue
+
+    _, fn, digest = b.PRODUCTS[pid]
+    return [
+        find(fn, digest),
+        find("P25-2.62.00.phf", b.HD) or find("P26-2.62.00.phf", P26),
+        FARM if FARM.is_dir() and folders is None else None,
+        find_tmf(dirs),
+    ]
+
+
 def prefs(pid):
     path = profiles.ROOT / "model-paths.json"
     try:
@@ -87,16 +132,27 @@ def prefs(pid):
         cfg = {}
     if not isinstance(cfg, dict):
         cfg = {}
-    return [
-        Path(cfg[k])
-        if k in cfg and isinstance(cfg[k], str) and Path(cfg[k]).exists()
-        else fallback
-        for k, fallback in [
-            (str(pid), b.find_file(b.PRODUCTS[pid][1])),
-            ("hd", b.find_file("P25-2.62.00.phf")),
-            ("farm", FARM if FARM.is_dir() else None),
-        ]
-    ]
+    paths = discover(pid)
+    for i, key in enumerate((str(pid), "hd", "farm", "tmf")):
+        saved = cfg.get(key)
+        if not isinstance(saved, str) or not saved:
+            continue
+        path = Path(saved)
+        try:
+            if i == 2 and path.is_dir() and any(path.glob("*.astwx")):
+                paths[i] = path
+            elif i != 2 and path.is_file():
+                valid = (
+                    {b.PRODUCTS[pid][2]},
+                    {b.HD, P26},
+                    set(),
+                    {v[1] for v in firehawk.FILES.values()},
+                )[i]
+                if c.sha(b.checked_read(path)) in valid:
+                    paths[i] = path
+        except (ValueError, OSError):
+            continue
+    return paths
 
 
 def remember(pid, paths):
@@ -107,7 +163,7 @@ def remember(pid, paths):
         cfg = {}
     if not isinstance(cfg, dict):
         cfg = {}
-    for k, v in zip([str(pid), "hd", "farm"], paths):
+    for k, v in zip([str(pid), "hd", "farm", "tmf"], paths):
         if v:
             cfg[k] = str(v)
     atomic(f, cfg)

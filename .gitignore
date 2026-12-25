@@ -10,6 +10,9 @@ __pycache__/
 *.vaf
 *.offline
 *.phf
+*.tmf
+*.xtf
+*.bin
 *.astwx
 *.l6t
 *.syx

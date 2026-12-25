@@ -4,12 +4,18 @@ Two standalone Windows apps for Line 6 DT25 and DT50 amplifiers running firmware
 
 | Download | What it does |
 |---|---|
-| [DT Live](https://github.com/GUMMIBRI/DT-Studio/releases/download/v0.1.0/DT-Live.exe) | Shows Normal and Low Volume voices, saves EQ presets and edits the connected amp over MIDI. |
-| [DT CFW Builder](https://github.com/GUMMIBRI/DT-Studio/releases/download/v0.1.0/DT-CFW-Builder.exe) | Builds a 30-slot bank, sets up two rows of voices and exports experimental offline firmware files. |
+| [DT Live](https://github.com/GUMMIBRI/DT-Studio/releases/download/v0.2.0/DT-Live.exe) | Shows Normal and Low Volume voices, saves EQ presets and edits the connected amp over MIDI. |
+| [DT CFW Builder](https://github.com/GUMMIBRI/DT-Studio/releases/download/v0.2.0/DT-CFW-Builder.exe) | Builds a 30-slot bank, sets up two rows of voices and exports experimental offline firmware files. |
 
-**Experimental preview.** Each download runs on its own. No installer or Python is needed for the Windows builds. They are unsigned. See the [release](https://github.com/GUMMIBRI/DT-Studio/releases/tag/v0.1.0) for checksums. The new MIDI save routines have been tested in simulation only. No updater is included. Offline validation does not guarantee that a custom image will boot, sound right or be recoverable. A failed firmware update can leave the amplifier unusable.
+**Experimental preview.** Each download runs on its own. No installer or Python is needed for the Windows builds. They are unsigned. See the [release](https://github.com/GUMMIBRI/DT-Studio/releases/tag/v0.2.0) for checksums. The new MIDI save routines have been tested in simulation only. No updater is included. Offline validation does not guarantee that a custom image will boot, sound right or be recoverable. A failed firmware update can leave the amplifier unusable.
+
+## New in 0.2.0
+
+**[Browse Firehawk and AMPLIFi models](docs/firehawk.md)** without connecting an amp. Inspect the record size, settings and control curves in your own file. **Inspect** means the model is available for study only. Mississippi Criminal, Bomber X-TC and Angel P-Ball cannot yet be installed on DT amps.
 
 ## First run
+
+Put your original firmware files beside the EXE or in a folder named **Firmware** next to it. You can also use **Browse for firmware**. Leave the original filenames intact for automatic discovery. Studio also checks Downloads and Desktop. No account or network connection is required.
 
 1. Choose the chassis. DT25 Head, DT25 1×12, DT50 Head, DT50 1×12 and DT50 2×12 are supported. Match the amplifier chassis regardless of external cabinet.
 2. Select the matching firmware file. Use **Open stock** for an unmodified amplifier if Studio finds the original. For custom firmware choose the exact file installed on the amp.
@@ -20,7 +26,7 @@ The MIDI connection reports slot numbers and some settings. The firmware file su
 
 ## Build a bank with the mouse
 
-In **DT CFW Builder**, use **Sources** to browse to original DT firmware, the HD model library or a local POD Farm installation. Original files are required and are not distributed here.
+In **DT CFW Builder**, use **Sources** to browse to original DT firmware, POD HD firmware, a local POD Farm installation or a Firehawk / AMPLIFi TT file. Original files are required and are not distributed here.
 
 1. **Models** starts with 30 populated pairs. Choose Normal or Low Volume. Click a slot and a model, then click **Place in selected slot**. Dragging also works. Use **Fits slot** to hide incompatible models. Review any linked changes. Original DT references always point to the stock library.
 2. **Normal** shows A I–IV and B I–IV. Select a voice and click a model, or drag a model onto a voice. Select Keep to leave a parameter alone. Off disables the amp model. Set drive, channel volume, power settings and reverb. Click a numeric value to reset the corresponding slider. Use **Lock EQ** to keep bass, mid, treble and presence. A voice can have its own EQ even when another voice uses the same model. The DT50 includes switchable 12AX7 boost in Normal mode.
@@ -45,11 +51,11 @@ Use Python 3.11 with Tk on Windows. In a fresh checkout run the following comman
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -B test_offline.py
+.\.venv\Scripts\python.exe -B -m unittest -v test_offline test_firehawk
 .\.venv\Scripts\python.exe build.py
 ```
 
-The output is under dist. The offline suite uses simulated MIDI. The optional GUI integration test needs the original DT25 Head 2.00 file in Downloads or Desktop and exercises HD import when the matching P25 is present. Tests use temporary profiles.
+The output is under dist, including SHA256SUMS.txt. Optional file tests use local copies of the supported Firehawk and AMPLIFi firmware. The offline suite uses simulated MIDI. The optional GUI integration test needs the original DT25 Head 2.00 file in Downloads or Desktop and exercises HD import when the matching P25 is present. Tests use temporary profiles.
 
 This is an independent project. Line 6 and the model and amplifier names belong to their respective owners. See [Line 6’s model reference](https://kb.line6.com/all-hd-amp-models-in-order-including-hd-model-packs), the [DT MIDI guide](https://line6.com/media/dt50/DT_MIDIGuide_v2_0_RevA_English.pdf) and [Rolf Meyerhoff’s DT Edit](https://github.com/rome2/dtedit) for background. Third-party notices are in [notices](notices).
 

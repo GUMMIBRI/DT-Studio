@@ -129,7 +129,7 @@ class Drag(Simple):
         left, mid = pages
         tabs = pack(frame(left), fill="x", padx=6, pady=4)
         self.sources_tab = []
-        for i, title in enumerate(["All", "DT", "HD", "POD Farm"]):
+        for i, title in enumerate(["All", "DT", "HD", "POD Farm", "Firehawk"]):
             self.sources_tab.append(
                 pack(
                     btn(tabs, title, lambda n=i: self.tab(n), TEAL if i == 0 else EDGE),
@@ -139,6 +139,7 @@ class Drag(Simple):
                     padx=2,
                 )
             )
+            self.sources_tab[-1].configure(padx=5)
         self.kind = 0
         bar = pack(frame(left), fill="x", padx=8, pady=(1, 8))
         pack(label(bar, "Search", 13, DIM), side="left", padx=(0, 6))
@@ -163,11 +164,15 @@ class Drag(Simple):
         )
         self.filter.current(0)
         self.filter.bind("<<ComboboxSelected>>", lambda e: self.library())
-        self.library_tree = table(
-            left, [("Drag to a slot", 150), ("From", -64), ("Fit", -74)]
-        )
+        self.library_tree = table(left, [("Model", 150), ("From", -78), ("Fit", -78)])
         self.library_tree.bind("<<TreeviewSelect>>", self.pick_source)
-        pack(
+        self.hint = pack(
+            label(left, "", 13, DIM, justify="left", wraplength=350),
+            fill="x",
+            padx=9,
+            pady=(5, 0),
+        )
+        self.place_button = pack(
             btn(left, "Place in selected slot", self.place_selected),
             fill="x",
             padx=8,
@@ -208,6 +213,7 @@ class Drag(Simple):
         for j, w in enumerate(self.sources_tab):
             w.configure(bg=TEAL if i == j else EDGE, fg=DARK if i == j else FG)
         self.filter.current(0)
+        self.filter.configure(state="disabled" if i in (3, 4) else "readonly")
         self.library()
         self.library_tree.yview_moveto(0)
         self.note(
@@ -216,6 +222,7 @@ class Drag(Simple):
                 "DT original models",
                 "P25 is required for HD imports.",
                 "POD Farm names only. These resources have no verified DT audio conversion.",
+                "Firehawk and AMPLIFi records are for inspection. DT audio conversion is still in development.",
             ][i]
         )
 
@@ -228,6 +235,8 @@ class Drag(Simple):
             self.refresh_craft(False)
 
     def reason_for(self, j, code):
+        if code.startswith("tmf:"):
+            return "Inspection only. This model cannot be written to a DT bank."
         if code.startswith("farm:"):
             return "POD Farm catalog only. No verified DT audio conversion."
         if code.startswith("catalog:"):
@@ -242,12 +251,59 @@ class Drag(Simple):
         if self.page != "craft" or not self.library_tree.selection():
             return
         key = self.csource = self.library_tree.selection()[0]
+        self.update_action(key)
         why = self.reason_for(self.idx, key)
+        if key.startswith("tmf:"):
+            self.note(why, GOLD)
+            return
         self.note(
             why
             or "Drag onto a compatible row, double-click, or choose Place in selected slot.",
             RED if why else TEAL,
         )
+
+    def update_action(self, key=None):
+        self.place_button.configure(
+            text="Place in selected slot", state="normal", command=self.place_selected
+        )
+        hint = "Click a model to check it. Drag a compatible model onto a slot."
+        if key and key.startswith("tmf:"):
+            item = self.tmf_entries[key[4:]]
+            hint = f"{item.label}\n{item.source}  ·  {item.size:,} bytes\n{item.settings} settings  ·  {item.curves} curves  ·  {item.points} points"
+            if item.stock and self.project.base:
+                self.place_button.configure(
+                    text=f"Show DT original in slot {item.stock:02}",
+                    command=lambda: self.locate_original(item.stock),
+                )
+            else:
+                self.place_button.configure(
+                    text="Inspect only  ·  DT conversion pending", state="disabled"
+                )
+        elif self.kind == 4:
+            if not self.tmf_entries:
+                hint = "Choose a Firehawk or AMPLIFi .tmf file to see the models it contains."
+                self.place_button.configure(
+                    text="Browse for firmware…", command=self.sources
+                )
+            else:
+                hint = "Select a model for details. Firehawk audio cannot be installed on a DT yet."
+                self.place_button.configure(
+                    text="Change firmware source…", command=self.sources
+                )
+        elif key and self.reason_for(self.idx, key):
+            self.place_button.configure(
+                text="Unavailable for this slot", state="disabled"
+            )
+            hint = self.reason_for(self.idx, key)
+        self.hint.configure(text=hint)
+
+    def locate_original(self, slot):
+        self.tab(1)
+        key = f"slot:{slot - 1 + 30 * (self.idx // 30)}"
+        if self.library_tree.exists(key):
+            self.library_tree.selection_set(key)
+            self.library_tree.see(key)
+            self.pick_source()
 
     def place_selected(self):
         if self.library_tree.selection():
@@ -303,6 +359,22 @@ class Drag(Simple):
                 values=(name, origin, "—" if why else "Link" if group else "Yes"),
                 tags=("no" if why else "ok" if origin == "HD" else "",),
             )
+        if self.kind in (0, 4) and kind != "Fits slot":
+            for key, item in sorted(
+                self.tmf_entries.items(), key=lambda pair: pair[1].label
+            ):
+                if query in (item.label + " " + key + " " + item.source).casefold():
+                    t.insert(
+                        "",
+                        "end",
+                        iid="tmf:" + key,
+                        values=(
+                            item.label,
+                            "TT" if item.source.startswith("AMPLIFi") else "Firehawk",
+                            "Inspect",
+                        ),
+                        tags=("new",),
+                    )
         if kind != "Fits slot":
             cats = []
             if self.kind in (0, 3):
@@ -324,6 +396,11 @@ class Drag(Simple):
                     )
         if self.csource and t.exists(self.csource):
             t.selection_set(self.csource)
+        self.update_action(
+            self.csource if self.csource and t.exists(self.csource) else None
+        )
+        if not t.get_children() and (self.kind != 4 or self.tmf_entries):
+            self.hint.configure(text="No results. Clear the search or choose Show all.")
         t.yview_moveto(old if not query else 0)
 
     def refresh_craft(self, redraw=True):
@@ -333,8 +410,10 @@ class Drag(Simple):
                 bg=TEAL if i == self.idx // 30 else EDGE,
                 fg=DARK if i == self.idx // 30 else FG,
             )
-        self.ccount["text"] = (
-            f"30 pairs    •    {len(p.plan)} changes    •    {len(self.farm_names)} Farm names"
+        self.ccount["text"] = f"30 pairs    •    {len(p.plan)} changes" + (
+            f"    •    {len(self.tmf_entries)} {next(iter(self.tmf_entries.values())).source} entries"
+            if self.tmf_entries
+            else ""
         )
 
         if redraw:

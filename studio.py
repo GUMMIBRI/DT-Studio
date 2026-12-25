@@ -211,7 +211,9 @@ class Studio(Drag, Panel):
                 padx=(0, 6),
             )
             self.products.append((idx, w))
-        self.selection = pack(label(content, "", 14, GOLD, True), fill="x")
+        self.selection = pack(
+            label(content, "", 14, GOLD, True, wraplength=665, justify="left"), fill="x"
+        )
         pack(
             label(
                 content,
@@ -236,9 +238,12 @@ class Studio(Drag, Panel):
             btn(row, "Open stock", self.local_stock), side="left", padx=(0, 8)
         )
         self.browse = pack(
-            btn(row, "Choose VAF or .offline…", self.browse_file), side="left"
+            btn(row, "Browse for firmware…", self.browse_file), side="left"
         )
 
+        self.rescan = pack(
+            btn(row, "Check app folder", self.rescan_stock), side="left", padx=8
+        )
         self.savedline = pack(
             label(content, "", 14, TEAL, True), fill="x", pady=(10, 0)
         )
@@ -255,7 +260,7 @@ class Studio(Drag, Panel):
         pack(
             label(
                 content,
-                "The file supplies the model names. MIDI supplies the selected slot numbers and knob values.\nUse the same file that is on your amp. Device identity cannot verify its contents.",
+                "Put original firmware next to the app or in its Firmware folder. You can also browse for a file.\nUse the same file that is on your amp. Device identity cannot verify its contents.",
                 14,
                 DIM,
                 justify="left",
@@ -296,6 +301,7 @@ class Studio(Drag, Panel):
         )
         self.local.configure(state="normal" if path else "disabled")
         self.browse.configure(state="normal" if i is not None else "disabled")
+        self.rescan.configure(state="normal" if i is not None else "disabled")
         self.selection["text"] = (
             "Choose a product to continue"
             if i is None
@@ -489,12 +495,25 @@ class Studio(Drag, Panel):
             self.show("craft")
         self.sources()
 
+    def rescan_stock(self):
+        path = sources.discover(self.pid, b.search_dirs()[:2])[0]
+        if path:
+            self.load(path)
+        else:
+            self.note(
+                "Place "
+                + b.PRODUCTS[self.pid][1]
+                + " next to the app or in its Firmware folder, or choose Browse for firmware.",
+                GOLD,
+            )
+
     def local_stock(self):
         return self.load(sources.prefs(self.pid)[0])
 
     def browse_file(self):
         f = fd.askopenfilename(
             title="Select DT 2.00 bank",
+            initialdir=str(b.app_dir()),
             filetypes=[("DT firmware", "*.vaf *.offline"), ("All files", "*")],
         )
         if f:

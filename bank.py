@@ -1,7 +1,7 @@
 """Typed DT 2.00 reader, bank differ and reversible, capacity-limited builder."""
 
 from pathlib import Path
-import json, struct
+import json, struct, sys
 from dataclasses import dataclass
 import codec as c
 
@@ -37,15 +37,31 @@ HD = "53b5c201cb990e47ebdfbc08fe33399429f58e2544ceabea660e5ffa14691c05"
 CHECK = c.check
 
 
-def find_file(name):
-    return next(
-        (
-            p
-            for folder in ("Downloads", "Desktop")
-            if (p := Path.home() / folder / name).is_file()
-        ),
-        None,
+def app_dir():
+    # A one-file Windows build extracts its resources into a temporary directory.
+    return (
+        Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else ROOT
     )
+
+
+def search_dirs():
+    base = app_dir()
+    return (base, base / "Firmware", Path.home() / "Downloads", Path.home() / "Desktop")
+
+
+def find_file(name):
+    expected = {fn: sha for _, fn, sha in PRODUCTS}
+    expected["P25-2.62.00.phf"] = HD
+    for folder in search_dirs():
+        path = folder / name
+        try:
+            if path.is_file() and (
+                name not in expected or c.sha(checked_read(path)) == expected[name]
+            ):
+                return path
+        except (ValueError, OSError):
+            continue
+    return None
 
 
 def checked_read(path):

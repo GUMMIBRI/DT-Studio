@@ -52,27 +52,30 @@ class Simple:
     edit_voice = 0
 
     def load_sources(self, paths):
-        dt, hd, farm = paths
+        dt, hd, farm, tmf = paths
 
         if dt:
             original(self.bank.pid, b.checked_read(dt))
-        self.hd_names = {}
-        self.farm_names = {}
-        self.path_warning = ""
+        hd_names = {}
+        warning = ""
         donor = hd
         if hd:
-            key, self.hd_names = sources.inspect_hd(hd)
+            key, hd_names = sources.inspect_hd(hd)
             if key != b.HD:
                 donor = b.find_file("P25-2.62.00.phf")
-                self.path_warning = (
+                warning = (
                     "P26 catalog. Matching P25 supplies routing."
                     if donor
                     else "P26 catalog only. Add the original P25 file to import."
                 )
-        if farm:
-            self.farm_names = sources.farm_models(farm)
+        tmf_entries = sources.firehawk.read(tmf) if tmf else {}
+        farm_names = sources.farm_models(farm) if farm else {}
         ids = [self.saved_id(i) for i in range(8)]
-        return Project(self.bank, ids, self.source, dt, donor)
+        new = Project(self.bank, ids, self.source, dt, donor)
+        return new, (hd_names, farm_names, tmf_entries, warning)
+
+    def show_sources(self, catalogs):
+        self.hd_names, self.farm_names, self.tmf_entries, self.path_warning = catalogs
 
     def get_project(self):
         if not self.project:
@@ -81,11 +84,10 @@ class Simple:
                 paths[0] = self.source
             self.source_paths = paths
             try:
-                self.project = self.load_sources(paths)
+                self.project, catalogs = self.load_sources(paths)
+                self.show_sources(catalogs)
             except (ValueError, OSError) as exc:
-                self.path_warning = str(exc)
-                self.hd_names = {}
-                self.farm_names = {}
+                self.show_sources(({}, {}, {}, str(exc)))
                 self.project = Project(
                     self.bank, [self.saved_id(i) for i in range(8)], self.source
                 )
@@ -98,12 +100,43 @@ class Simple:
 
     def sources(self):
         paths = self.source_paths[:]
+        original_tmf = paths[3]
         win = tk.Toplevel(self.win, bg=BG)
         win.title("Choose model sources")
         win.transient(self.win)
         win.grab_set()
-        pack(label(win, "Model sources", 22, FG, True), anchor="w", padx=20, pady=14)
+        header = pack(frame(win, BG), fill="x", padx=20, pady=(12, 4))
+        pack(label(header, "Model sources", 22, FG, True), side="left")
+        pack(btn(header, "Check app folder", lambda: scan()), side="right")
+        info = pack(
+            label(
+                win,
+                "Put files beside the app or in its Firmware folder. Browse for files anywhere else.",
+                13,
+                DIM,
+            ),
+            anchor="w",
+            padx=20,
+            pady=(0, 8),
+        )
         boxes = []
+
+        def scan():
+            found = sources.discover(self.bank.pid, b.search_dirs()[:2])
+            count = 0
+            for i, path in enumerate(found):
+                if path:
+                    paths[i] = path
+                    boxes[i].configure(text=str(path))
+                    count += 1
+            info.configure(
+                text=(
+                    f"Found {count} firmware file(s). Review the paths below."
+                    if count
+                    else "No matching firmware in the app folder. Browse to choose your files."
+                ),
+                fg=TEAL if count else GOLD,
+            )
 
         def choose(i):
             if i == 2:
@@ -113,8 +146,13 @@ class Simple:
             else:
                 f = fd.askopenfilename(
                     parent=win,
-                    title="Choose original firmware",
-                    filetypes=[("Firmware", "*.vaf" if i == 0 else "*.phf")],
+                    title=(
+                        "Choose Firehawk or AMPLIFi firmware"
+                        if i == 3
+                        else "Choose original firmware"
+                    ),
+                    initialdir=str(paths[i].parent if paths[i] else b.app_dir()),
+                    filetypes=[("Firmware", {0: "*.vaf", 1: "*.phf", 3: "*.tmf"}[i])],
                 )
             if not f:
                 return
@@ -124,6 +162,8 @@ class Simple:
                     original(self.bank.pid, b.checked_read(path))
                 elif i == 1:
                     sources.inspect_hd(path)
+                elif i == 3:
+                    sources.firehawk.read(path)
                 else:
                     path = sources.folder(path)
                     sources.farm_models(path)
@@ -137,6 +177,7 @@ class Simple:
                 "DT firmware   ·   original " + self.bank.title + " 2.00",
                 "POD HD firmware   ·   P25 2.62 for imports, P26 for names",
                 "POD Farm installation   ·   catalog only",
+                "Firehawk FX / 1500 1.30 or AMPLIFi TT 2.61   ·   inspect",
             ]
         ):
             panel = pack(frame(win), padx=20, pady=4, fill="x")
@@ -161,23 +202,29 @@ class Simple:
         def apply():
             old = self.project
             try:
-                new = self.load_sources(paths)
+                new, catalogs = self.load_sources(paths)
                 if old.base or old.plan:
                     check(new.base, new.problem or "No match")
                     new.validate(old.plan)
+                sources.remember(old.pid, paths)
+                self.show_sources(catalogs)
                 old.base = new.base
                 old.donors = new.donors
                 if not old.start and new.start:
                     old.start = new.start
                     old.plan = new.plan.copy()
                 old.problem = new.problem
-                sources.remember(old.pid, paths)
                 self.source_paths = paths
             except Exception as exc:
                 msg.showerror("Check files", str(exc), parent=win)
                 return
+            previous = getattr(self, "kind", 0)
             win.destroy()
             self.stage_page(0)
+            if self.tmf_entries and paths[3] != original_tmf:
+                self.tab(4)
+            elif previous:
+                self.tab(previous)
 
         pack(btn(win, "Use these sources", apply, TEAL), padx=20, pady=16, fill="x")
 
